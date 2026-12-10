@@ -1,16 +1,7 @@
-// QC wajib IDN — gaya VEKTOR (template v3 + library chibi vector) — rev. Des 2026
-// Pakai : node qc.js index_reel.html [folder_shots] [--step=0.25] [--strict]
-//         (Playwright global: NODE_PATH=$(npm root -g) node qc.js ...)
-// Hasil : QC LULUS (exit 0) bila 0 ERROR. WARN tidak menggagalkan (kecuali --strict).
-//         Menyimpan screenshot awal/tengah/akhir tiap adegan + qc_report.json di folder_shots.
-// Berdiri sendiri: TIDAK memakai fungsi QC() bawaan template (usang, jangan dipakai).
-// Pemeriksaan:
-//  - menunggu sprite SVG selesai diraster (VREADY); sprite belum siap = ERROR
-//  - kotak tokoh/objek diukur dari PIKSEL TERLIHAT sprite (alpha), bukan kotak viewBox penuh
-//  - setiap kanvas adegan dilacak sendiri
-//  - latar: BG.* tidak sama di dua adegan berurutan, latar penuh, bukan navy/chrome, adegan bergerak
-//  - sprite terlarang, struktur timeline (AL, SCS, LOGO_T, DUR), font, audio, pusat logo (x = 540)
-// Rev. Des 2026: WARN "PECI = PRESIDEN" dihapus (aturan ditegakkan lewat SIL('presiden')).
+// QC wajib IDN — gaya PIXEL ART RPG 32-bit 3/4 atas (template v4)
+// Pakai : NODE_PATH=$(npm root -g) node qc.js index_reel.html [folder_shots] [--step=0.25] [--strict]
+// Lulus = 0 ERROR (exit 0). Screenshot + qc_report.json disimpan di folder_shots.
+// Aturan pixel: skala layar maks 3x dan bulat; tanpa TAG; maks satu teks per adegan (CHIP/LB2/DLG).
 const { chromium } = require('playwright');
 const path = require('path'), fs = require('fs');
 
@@ -34,9 +25,7 @@ async function pageQC(cfg) {
 
   /* ---------- 1. struktur & berkas ---------- */
   if (!(document.fonts && document.fonts.check('800 30px IU'))) E(0, 'FONT', 'font tertanam IU tidak termuat');
-  if (typeof VREADY !== 'undefined') await VREADY;
-  const bad = VEC.S.filter(s => !VIMG[s.n] || !VIMG[s.n].ok).map(s => s.n);
-  if (bad.length) E(0, 'SPRITE GAGAL DIRASTER', bad.slice(0, 6).join(', ') + (bad.length > 6 ? ' …' : ''));
+  if (typeof SPRITES === 'undefined' || typeof drawSprite !== 'function') E(0, 'TEMPLATE', 'bukan template pixel v4');
   const au = document.getElementById('au');
   if (!au || !/^data:audio/.test(au.getAttribute('src') || '')) Wn(0, 'AUDIO', 'audio mix belum tertanam (src bukan data:audio) — wajib untuk file final');
 
@@ -58,28 +47,18 @@ async function pageQC(cfg) {
   if (DUR < last.b + 0.4 || DUR > last.b + 1.6) Wn(0, 'DUR', `DUR=${DUR} sebaiknya = akhir suara (${last.b}) + 0,5–1,5 dtk`);
 
   /* ---------- 2. instrumentasi ---------- */
-  const TB = {};
-  function tight(n) {            // kotak piksel terlihat (alpha>60, mengabaikan bayangan tipis) dalam satuan sprite
-    if (TB[n]) return TB[n];
-    const m = VIMG[n]; if (!m || !m.ok) return null;
-    const sp = m.sp, K = 2, w = sp.w * K, h = sp.h * K, c = document.createElement('canvas'); c.width = w; c.height = h;
-    const x = c.getContext('2d'); x.drawImage(m.im, 0, 0, w, h);
-    const d = x.getImageData(0, 0, w, h).data; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
-    for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) if (d[(yy * w + xx) * 4 + 3] > 60) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
-    return TB[n] = x1 < 0 ? { x0: 0, y0: 0, x1: sp.w, y1: sp.h } : { x0: x0 / K, y0: y0 / K, x1: (x1 + 1) / K, y1: (y1 + 1) / K };
-  }
   let REC = [], CURBG = null;
-  const origTS = window.TS;
-  window.TS = function (n, cx, t, o) {
-    const r = origTS.apply(this, arguments);
-    const m = VIMG[n], sp = m.sp, tb = tight(n), s = r.w / sp.w;
-    const rec = { n, k: CATK[n], ok: m.ok, al: o && o.al, s };
-    if (tb && s > 0.01) {
-      const fl = o && o.flip;
-      const xa = fl ? r.x + (sp.w - tb.x1) * s : r.x + tb.x0 * s, xb = fl ? r.x + (sp.w - tb.x0) * s : r.x + tb.x1 * s;
-      Object.assign(rec, { x: xa, y: r.y + tb.y0 * s, w: xb - xa, h: (tb.y1 - tb.y0) * s });
-    } else rec.skip = true;
-    REC.push(rec); return r;
+  const NAME = new Map(Object.entries(SPRITES).map(([k, v]) => [v, k]));
+  const origDraw = window.drawSprite;
+  window.drawSprite = function (ctx, sp, x, y, scale = 1, frame = 0, flip = false, alpha = 1) {
+    if (ctx === G) {
+      const u = CW / ctx.canvas.width, human = isHumanSprite(sp);
+      const s = Math.min(scale, human ? Math.max(1, Math.floor(3 / Math.max(1, U || 3))) : 2);
+      const bb = spriteBounds(sp), bx = flip ? sp.w - bb.x - bb.w : bb.x;
+      REC.push({ n: NAME.get(sp) || '?', k: human ? 'char' : (sp.w >= 56 ? 'bg' : 'obj'), al: alpha, scr: s * u,
+        x: (x + bx * s) * u, y: (y + bb.y * s) * u, w: bb.w * s * u, h: bb.h * s * u });
+    }
+    return origDraw.apply(this, arguments);
   };
   Object.keys(BG).forEach(k => { const og = BG[k]; BG[k] = function () { CURBG = k; return og.apply(this, arguments); }; });
   const FRAME = [];
@@ -88,7 +67,7 @@ async function pageQC(cfg) {
     const o = it.tick;
     it.tick = function (lt, n, t) {
       REC = []; CURBG = null; o.apply(this, arguments);
-      FRAME.push({ it, lt, t, sprites: REC, tags: QCR.filter(r => r.k === 'tag').map(r => Object.assign({}, r)), bg: CURBG, canvas: n.firstChild });
+      FRAME.push({ it, lt, t, sprites: REC, tags: QCR.filter(r => r.k === 'tag').map(r => { const u = CW / n.firstChild.width; return { x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u }; }), bg: CURBG, canvas: n.firstChild });
     };
   });
   meta.sceneCanvases = canv.length;
@@ -110,7 +89,7 @@ async function pageQC(cfg) {
   for (let i = 0; i < NSC - 1; i++) { const a = SCS[i], e = SCS[i + 1]; [a + .7, (a + e) / 2, e - .75].forEach(t => times.add(+t.toFixed(2))); }
   const ts = [...times].filter(t => t > .35 && t < LOGO_T - .4 && !wipeNear(t)).sort((a, b) => a - b);
   const sceneOf = t => { let k = 0; for (let i = 0; i < NSC - 1; i++) if (t >= SCS[i]) k = i; return k; };
-  const SCN = {};
+  const SCN = {}, TXT_IT = {};
   const sx = (it, r) => ({ k: r.k, x: it.x + r.x, y: it.y + r.y, w: r.w, h: r.h });
 
   /* ---------- 4. pemeriksaan per sampel ---------- */
@@ -126,32 +105,34 @@ async function pageQC(cfg) {
     for (const it of items) {
       const n = it.n; if (n.style.display === 'none') continue;
       if (t < it.a + it.di + .05 || t > it.b - it.dd - .05) continue;
-      n.querySelectorAll('.fit').forEach(el => {
+      n.querySelectorAll('.fit,.dlg-t').forEach(el => {
         const tr = rel(rg(el)), nr = rel(n.getBoundingClientRect()), txt = el.textContent.trim(); if (!txt || tr.w < 1) return;
         if (tr.x < nr.x - 2 || tr.x + tr.w > nr.x + nr.w + 2) E(t, 'TEKS KELUAR KOTAK', `"${txt}" melebihi kotaknya`);
         if (tr.x < SAFE.x0 - 2 || tr.x + tr.w > SAFE.x1 + 2 || tr.y < SAFE.y0 - 2 || tr.y + tr.h > SAFE.y1 + 2) E(t, 'DI LUAR AREA AMAN', `"${txt}"`);
-        texts.push({ r: tr, txt });
+        texts.push({ r: tr, txt, it });
       });
     }
     for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) if (ix(texts[i].r, texts[j].r, 2)) E(t, 'TEKS BERTABRAKAN', `"${texts[i].txt}" x "${texts[j].txt}"`);
 
     /* tiap kanvas adegan */
     const sceneIdx = sceneOf(t);
+    texts.forEach(x => (TXT_IT[sceneIdx] = TXT_IT[sceneIdx] || new Map()).set(x.it, x.txt));
     for (const f of FRAME) {
-      const it = { x: CX, y: CY }, CW_ = VW, CH_ = VH, S = SCN[sceneIdx] = SCN[sceneIdx] || { bgs: new Set(), sigs: [], sprites: 0, noBG: 0 };
+      const it = { x: CX, y: CY }, CW_ = CW, CH_ = CNV, S = SCN[sceneIdx] = SCN[sceneIdx] || { bgs: new Set(), sigs: [], sprites: 0, noBG: 0 };
       if (f.bg) S.bgs.add(f.bg); else S.noBG++;
       const boxes = [];
       for (const r of f.sprites) {
-        if (!r.ok) { E(f.t, 'SPRITE BELUM SIAP', r.n); continue; }
-        if (r.n === 'Siluet Seseorang') E(f.t, 'SPRITE TERLARANG', '"Siluet Seseorang" tidak boleh dipakai (tokoh wajib berpakaian)');
-        if (r.n === 'Sosok di Balik Layar') Wn(f.t, 'SPRITE ANONIM', '"Sosok di Balik Layar" hanya untuk pihak yang memang anonim di naskah — pastikan');
-        if (r.skip || (r.al !== undefined && r.al < .5)) continue;
+        if (r.al !== undefined && r.al < .5) continue;
+        if (r.scr > 3.001) E(f.t, 'SKALA > 3x', `${r.n} tampil ${r.scr.toFixed(2)}x di layar (maks 3x, pakai s:1)`);
+        else if (Math.abs(r.scr - Math.round(r.scr)) > .01) Wn(f.t, 'SKALA TIDAK BULAT', `${r.n} ${r.scr.toFixed(2)}x: pixel bisa pecah`);
+        if (r.n === 'dalang') Wn(f.t, 'SPRITE ANONIM', '"dalang" hanya untuk pihak yang anonim di naskah');
         S.sprites++;
         boxes.push(r);
-        if (r.k === 'char' && r.h < 110) Wn(f.t, 'TOKOH TERLALU KECIL', `${r.n} tinggi tampil ${Math.round(r.h)} px (<110)`);
-        if (r.k === 'char' && r.h > CH_ * .8) Wn(f.t, 'TOKOH TERLALU BESAR', `${r.n} memakai ${Math.round(r.h / CH_ * 100)}% tinggi kanvas`);
       }
-      f.tags.forEach(tg => boxes.push({ n: 'TAG', k: 'tag', x: tg.x, y: tg.y, w: tg.w, h: tg.h + 10 }));   // +10 = ujung penunjuk tag
+      if (f.tags.length) E(f.t, 'TAG DILARANG', 'tanpa label/TAG di atas karakter atau aset');
+      /* kedalaman 3/4: yang kakinya lebih bawah harus digambar belakangan */
+      const ch = boxes.filter(b => b.k === 'char');
+      for (let i = 0; i < ch.length; i++) for (let j = i + 1; j < ch.length; j++) if (ix(ch[i], ch[j], 3) && ch[i].y + ch[i].h > ch[j].y + ch[j].h + 6) Wn(f.t, 'URUTAN KEDALAMAN', `${ch[j].n} (di belakang) menimpa ${ch[i].n}`);
       const G2 = boxes.map(b => sx(it, b)), names = boxes.map(b => b.n);
       /* terpotong tepi kanvas (kotak terlihat) */
       boxes.forEach((b, i) => {
@@ -189,6 +170,8 @@ async function pageQC(cfg) {
   for (let i = 0; i < NSC - 1; i++) {
     const S = SCN[i]; if (!S) { E(SCS[i], 'ADEGAN', `adegan ${i + 1} tidak punya kanvas yang bisa diperiksa`); continue; }
     const tag = `adegan ${i + 1}`;
+    if (TXT_IT[i] && TXT_IT[i].size > 1) E(SCS[i], 'TEKS LEBIH DARI SATU', `${tag}: ${[...TXT_IT[i].values()].join(' | ')}`);
+    (TXT_IT[i] ? [...TXT_IT[i].values()] : []).forEach(x => { const n = x.split(/\s+/).length; if (n < 3 || n > 5) Wn(SCS[i], 'PANJANG TEKS', `"${x}" ${n} kata (aturan 3–5)`); });
     if (!S.bgs.size) Wn(SCS[i], 'LATAR', `${tag}: tidak memanggil BG.* (preset latar). Pastikan latar berwarna dan berbeda dari adegan tetangga`);
     if (S.sprites === 0) Wn(SCS[i], 'ILUSTRASI', `${tag}: tidak ada sprite library (hanya latar/procedural)`);
     let mx = 0; for (let a = 1; a < S.sigs.length; a++) { let s = 0; const A = S.sigs[a].sig, B = S.sigs[a - 1].sig; for (let q = 0; q < A.length; q++) s += Math.abs(A[q] - B[q]); mx = Math.max(mx, s / A.length); }
@@ -267,7 +250,7 @@ async function pageQC(cfg) {
   const list = [...map.values()].sort((a, b) => (a.sev === b.sev ? a.t[0] - b.t[0] : a.sev === 'ERROR' ? -1 : 1));
   const errs = list.filter(i => i.sev === 'ERROR'), warns = list.filter(i => i.sev === 'WARN');
   const fmt = i => { const u = [...new Set(i.t)]; return `  [t=${u[0]}s${u.length > 1 ? ' +' + (u.length - 1) + ' sampel' : ''}] ${i.type}: ${i.msg}`; };
-  console.log(`QC vektor: ${res.meta.samples} sampel, ${res.meta.sceneCanvases} kanvas adegan` + (res.meta.logo ? `, logo pusat x=${res.meta.logo.artCenterX}` : ''));
+  console.log(`QC pixel: ${res.meta.samples} sampel, ${res.meta.sceneCanvases} kanvas adegan` + (res.meta.logo ? `, logo pusat x=${res.meta.logo.artCenterX}` : ''));
   if (warns.length) { console.log(`PERINGATAN (${warns.length}) — periksa visual:`); warns.forEach(i => console.log(fmt(i))); }
   fs.writeFileSync(`${out}/qc_report.json`, JSON.stringify({ file, meta: res.meta, errors: errs, warnings: warns }, null, 1));
   if (!errs.length && !(opt.strict && warns.length)) { console.log('QC LULUS: 0 masalah' + (warns.length ? ` (${warns.length} peringatan)` : '')); process.exit(0); }
