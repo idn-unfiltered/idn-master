@@ -125,7 +125,7 @@ async function pageQC(cfg) {
         if (r.al !== undefined && r.al < .5) continue;
         if (r.scr > 3.001) E(f.t, 'SKALA > 3x', `${r.n} tampil ${r.scr.toFixed(2)}x di layar (maks 3x, pakai s:1)`);
         else if (Math.abs(r.scr - Math.round(r.scr)) > .01) Wn(f.t, 'SKALA TIDAK BULAT', `${r.n} ${r.scr.toFixed(2)}x: pixel bisa pecah`);
-        if (r.n === 'dalang') Wn(f.t, 'SPRITE ANONIM', '"dalang" hanya untuk pihak yang anonim di naskah');
+        if (r.n === 'orang_balik_layar') Wn(f.t, 'SPRITE ANONIM', '"orang_balik_layar" hanya untuk pihak yang anonim di naskah');
         S.sprites++;
         boxes.push(r);
       }
