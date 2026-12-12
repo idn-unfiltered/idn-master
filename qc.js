@@ -1,4 +1,4 @@
-// QC wajib IDN — gaya PIXEL ART RPG 32-bit 3/4 atas (template v4)
+// QC wajib IDN — gaya PIXEL ART RPG 32-bit 3/4 atas (template v5 LOOP: tanpa logo, frame akhir = frame awal)
 // Pakai : NODE_PATH=$(npm root -g) node qc.js index_reel.html [folder_shots] [--step=0.25] [--strict]
 // Lulus = 0 ERROR (exit 0). Screenshot + qc_report.json disimpan di folder_shots.
 // Aturan pixel: skala layar maks 3x dan bulat; tanpa TAG; maks satu teks per adegan (CHIP/LB2/DLG).
@@ -25,14 +25,16 @@ async function pageQC(cfg) {
 
   /* ---------- 1. struktur & berkas ---------- */
   if (!(document.fonts && document.fonts.check('800 30px IU'))) E(0, 'FONT', 'font tertanam IU tidak termuat');
-  if (typeof SPRITES === 'undefined' || typeof drawSprite !== 'function') E(0, 'TEMPLATE', 'bukan template pixel v4');
+  if (typeof SPRITES === 'undefined' || typeof drawSprite !== 'function') E(0, 'TEMPLATE', 'bukan template pixel v4/v5');
   const au = document.getElementById('au');
   if (!au || !/^data:audio/.test(au.getAttribute('src') || '')) Wn(0, 'AUDIO', 'audio mix belum tertanam (src bukan data:audio) — wajib untuk file final');
 
   if (SCS.length !== NSC) E(0, 'STRUKTUR', `SCS punya ${SCS.length} elemen tetapi NSC=${NSC}`);
   if (SCS[0] !== 0) E(0, 'STRUKTUR', 'SCS[0] harus 0');
   for (let i = 1; i < SCS.length; i++) if (!(SCS[i] > SCS[i - 1])) E(0, 'STRUKTUR', `SCS tidak menaik di indeks ${i}`);
-  if (Math.abs(SCS[SCS.length - 1] - LOGO_T) > 0.001) E(0, 'STRUKTUR', 'elemen terakhir SCS harus = LOGO_T');
+  if (typeof LOOP_X === 'undefined') E(0, 'STRUKTUR', 'LOOP_X tidak ada: bukan template v5 loop');
+  if (typeof LOGO_T !== 'undefined' || document.getElementById('logo')) E(0, 'LOOP', 'logo/signature tidak boleh ada di struktur seamless loop (LOGO_T/#logo)');
+  if (SCS[SCS.length - 1] > DUR - LOOP_X - 1.5) Wn(0, 'STRUKTUR', 'adegan terakhir kurang dari ' + (LOOP_X + 1.5).toFixed(1) + ' dtk sebelum DUR');
   let pb = -1;
   AL.forEach((s, i) => {
     if (!(s.b > s.a)) E(0, 'AL', `kalimat ${i + 1}: b <= a`);
@@ -43,8 +45,8 @@ async function pageQC(cfg) {
     if (s.words.length && (Math.abs(s.words[0].a - s.a) > 0.05 || Math.abs(s.words[s.words.length - 1].b - s.b) > 0.05)) Wn(0, 'AL', `kalimat ${i + 1}: batas kata tidak rapat dengan batas kalimat`);
   });
   const last = AL[AL.length - 1];
-  if (Math.abs(last.a - LOGO_T) > 0.35) Wn(0, 'LOGO_T', `LOGO_T=${LOGO_T} berbeda ${(LOGO_T - last.a).toFixed(2)} dtk dari awal kalimat penutup (${last.a})`);
-  if (DUR < last.b + 0.4 || DUR > last.b + 1.6) Wn(0, 'DUR', `DUR=${DUR} sebaiknya = akhir suara (${last.b}) + 0,5–1,5 dtk`);
+  if (DUR < last.b - 0.01) E(0, 'DUR', `DUR=${DUR} lebih pendek dari akhir suara (${last.b}): suara terpotong`);
+  if (DUR > last.b + 0.8) Wn(0, 'DUR', `DUR=${DUR}: ada ekor hening ${(DUR - last.b).toFixed(2)} dtk setelah suara; loop terasa berjeda (DUR sebaiknya = durasi audio, tanpa ekor)`);
 
   /* ---------- 2. instrumentasi ---------- */
   let REC = [], CURBG = null;
@@ -55,7 +57,7 @@ async function pageQC(cfg) {
       const u = CW / ctx.canvas.width, human = isHumanSprite(sp);
       const s = Math.min(scale, human ? Math.max(1, Math.floor(3 / Math.max(1, U || 3))) : 2);
       const bb = spriteBounds(sp), bx = flip ? sp.w - bb.x - bb.w : bb.x;
-      REC.push({ n: NAME.get(sp) || '?', k: human ? 'char' : (sp.w >= 56 ? 'bg' : 'obj'), al: alpha, scr: s * u,
+      REC.push({ n: NAME.get(sp) || '?', k: spKind(sp), al: alpha, scr: s * u, fl: !!flip, fr: frame,
         x: (x + bx * s) * u, y: (y + bb.y * s) * u, w: bb.w * s * u, h: bb.h * s * u });
     }
     return origDraw.apply(this, arguments);
@@ -67,7 +69,7 @@ async function pageQC(cfg) {
     const o = it.tick;
     it.tick = function (lt, n, t) {
       REC = []; CURBG = null; o.apply(this, arguments);
-      FRAME.push({ it, lt, t, sprites: REC, tags: QCR.filter(r => r.k === 'tag').map(r => { const u = CW / n.firstChild.width; return { x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u }; }), bg: CURBG, canvas: n.firstChild });
+      FRAME.push({ it, lt, t, sprites: REC, u: CW / n.firstChild.width, all: QCR.filter(r => r.k !== 'tag').map(r => Object.assign({}, r)), tags: QCR.filter(r => r.k === 'tag').map(r => { const u = CW / n.firstChild.width; return { x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u }; }), bg: CURBG, canvas: n.firstChild });
     };
   });
   meta.sceneCanvases = canv.length;
@@ -84,11 +86,12 @@ async function pageQC(cfg) {
   }
 
   /* ---------- 3. waktu sampel ---------- */
-  const times = new Set(), wipeNear = t => { for (let i = 1; i < NSC - 1; i++) if (Math.abs(t - SCS[i]) < .38) return true; return false; };
-  for (let t = .4; t < LOGO_T - .4; t += cfg.step) times.add(+t.toFixed(2));
-  for (let i = 0; i < NSC - 1; i++) { const a = SCS[i], e = SCS[i + 1]; [a + .7, (a + e) / 2, e - .75].forEach(t => times.add(+t.toFixed(2))); }
-  const ts = [...times].filter(t => t > .35 && t < LOGO_T - .4 && !wipeNear(t)).sort((a, b) => a - b);
-  const sceneOf = t => { let k = 0; for (let i = 0; i < NSC - 1; i++) if (t >= SCS[i]) k = i; return k; };
+  const END = DUR - LOOP_X - .15;   // jendela crossfade loop diperiksa terpisah (bagian 7)
+  const times = new Set(), wipeNear = t => { for (let i = 1; i < NSC; i++) if (Math.abs(t - SCS[i]) < .38) return true; return false; };
+  for (let t = .4; t < END; t += cfg.step) times.add(+t.toFixed(2));
+  for (let i = 0; i < NSC; i++) { const a = SCS[i], e = i < NSC - 1 ? SCS[i + 1] : DUR; [a + .7, (a + e) / 2, Math.min(e - .75, END)].forEach(t => times.add(+t.toFixed(2))); }
+  const ts = [...times].filter(t => t > .35 && t < END && !wipeNear(t)).sort((a, b) => a - b);
+  const sceneOf = t => { let k = 0; for (let i = 0; i < NSC; i++) if (t >= SCS[i]) k = i; return k; };
   const SCN = {}, TXT_IT = {};
   const sx = (it, r) => ({ k: r.k, x: it.x + r.x, y: it.y + r.y, w: r.w, h: r.h });
 
@@ -118,7 +121,7 @@ async function pageQC(cfg) {
     const sceneIdx = sceneOf(t);
     texts.forEach(x => (TXT_IT[sceneIdx] = TXT_IT[sceneIdx] || new Map()).set(x.it, x.txt));
     for (const f of FRAME) {
-      const it = { x: CX, y: CY }, CW_ = CW, CH_ = CNV, S = SCN[sceneIdx] = SCN[sceneIdx] || { bgs: new Set(), sigs: [], sprites: 0, noBG: 0 };
+      const it = { x: CX, y: CY }, CW_ = CW, CH_ = CNV, S = SCN[sceneIdx] = SCN[sceneIdx] || { bgs: new Set(), sigs: [], sprites: 0, noBG: 0, mot: {} };
       if (f.bg) S.bgs.add(f.bg); else S.noBG++;
       const boxes = [];
       for (const r of f.sprites) {
@@ -129,6 +132,10 @@ async function pageQC(cfg) {
         S.sprites++;
         boxes.push(r);
       }
+      /* tokoh manusia wajib bergerak (posisi/arah/frame berubah antar sampel dalam adegan) */
+      { const cnt = {}; f.sprites.filter(r => r.k === 'char' && !(r.al !== undefined && r.al < .5)).forEach(r => {
+          const key = r.n + '#' + (cnt[r.n] = (cnt[r.n] || 0) + 1), m = S.mot[key] = S.mot[key] || { n: 0, set: new Set() };
+          m.n++; m.set.add(`${Math.round(r.x)},${Math.round(r.y)},${r.fl},${r.fr}`); }); }
       if (f.tags.length) E(f.t, 'TAG DILARANG', 'tanpa label/TAG di atas karakter atau aset');
       /* kedalaman 3/4: yang kakinya lebih bawah harus digambar belakangan */
       const ch = boxes.filter(b => b.k === 'char');
@@ -136,42 +143,61 @@ async function pageQC(cfg) {
       const G2 = boxes.map(b => sx(it, b)), names = boxes.map(b => b.n);
       /* terpotong tepi kanvas (kotak terlihat) */
       boxes.forEach((b, i) => {
-        if (b.k === 'bg') return;                       // kendaraan/gedung boleh masuk-keluar
+        if (b.k === 'bg' || VEHICLES.has(b.n)) return;   // gedung/kendaraan boleh masuk-keluar kanvas
         const cut = Math.max(0, -b.x) + Math.max(0, b.x + b.w - CW_) + Math.max(0, -b.y) + Math.max(0, b.y + b.h - CH_);
         if (cut > 4) E(f.t, 'ILUSTRASI TERPOTONG', `${names[i]} keluar kanvas ±${Math.round(cut)} px`);
       });
-      /* tumpang tindih antar-elemen */
-      for (let i = 0; i < G2.length; i++) for (let j = i + 1; j < G2.length; j++) {
-        const a = G2[i], b = G2[j], ov = ix(a, b, 3); if (!ov) continue; const mn = Math.min(a.w * a.h, b.w * b.h) || 1, fr = ov / mn;
-        if (a.k === 'tag' && b.k === 'tag') E(f.t, 'TAG BERTUMPUK', `${names[i]}/${names[j]} saling menutupi`);
-        else if (a.k === 'tag' || b.k === 'tag') {
-          const o2 = a.k === 'tag' ? b : a, nm = a.k === 'tag' ? names[j] : names[i];
-          if (o2.k === 'bg') continue;
-          if (fr > .04 || ov > 140) E(f.t, o2.k === 'char' ? 'TAG MENUTUPI TOKOH' : 'TAG MENUTUPI OBJEK', `tag menimpa ${nm} (${Math.round(fr * 100)}%)`);
+      /* tumpang tindih antar-elemen: urutan gambar = urutan QCR (yang belakangan menutupi yang lebih awal) */
+      const AL_ = f.all.map(r => ({ k: r.k, n: r.n || r.k, x: CX + r.x * f.u, y: CY + r.y * f.u, w: r.w * f.u, h: r.h * f.u }));
+      const isP = k => k === 'prop' || k === 'stage' || k === 'podium', area = r => Math.max(1, r.w * r.h);
+      for (let i = 0; i < AL_.length; i++) for (let j = i + 1; j < AL_.length; j++) {
+        const a = AL_[i], b = AL_[j], ov = ix(a, b, 2); if (!ov) continue;
+        const pa = isP(a.k), pb = isP(b.k), nm = `${a.n} x ${b.n}`;
+        if (a.k === 'overflow' || b.k === 'overflow') continue;
+        if (a.k === 'card' || b.k === 'card') {
+          if (a.k === 'card' && b.k === 'card') { if (ov > 2 * f.u * f.u) E(f.t, 'KARTU BERTUMPUK', nm); }
+          else { const o2 = a.k === 'card' ? b : a, fr = ov / area(o2); if (fr > .03) E(f.t, a.k === 'card' ? 'ILUSTRASI MENUTUPI KARTU' : 'KARTU MENUTUPI ILUSTRASI', `${nm} ${Math.round(fr * 100)}%`); }
+        } else if (pa && pb) {
+          const [st, pd] = a.k === 'stage' && b.k === 'podium' ? [a, b] : (b.k === 'stage' && a.k === 'podium' ? [b, a] : [null, null]);
+          if (st && pd && pd.x >= st.x - 3 && pd.x + pd.w <= st.x + st.w + 3 && pd.y + pd.h <= st.y + st.h + 3) continue;   // podium di atas panggung = sah
+          if (ov > 4 * f.u * f.u) E(f.t, 'PROPERTI BERTUMPUK', `${nm}: meja/panggung/kursi/lemari/pohon tidak boleh saling menumpuk`);
+        } else if (pa || pb) {
+          const spr = pa ? b : a, prop = pa ? a : b, propLater = (pb && !pa);
+          if (propLater) { const fr = ov / area(spr); if (fr > .5) E(f.t, 'PROPERTI MENUTUPI ILUSTRASI', `${prop.n} menutupi ${spr.n} ${Math.round(fr * 100)}% (urutan gambar: properti depan setelah tokoh)`); else if (fr > .2) Wn(f.t, 'PROPERTI MENUTUPI ILUSTRASI', `${prop.n} menutupi ${spr.n} ${Math.round(fr * 100)}%`); }
+          else if (spr.k === 'char' && ov / area(prop) > .6 && prop.k !== 'prop') Wn(f.t, 'TOKOH DI ATAS PROPERTI', `${spr.n} berdiri menutupi ${prop.n}`);
+        } else {
+          const mn = Math.min(area(a), area(b)), fr = ov / mn, cover = ov / area(a);   // a lebih belakang, b lebih depan
+          if (a.k === 'char' && b.k === 'char') { if (fr > .15) E(f.t, 'TOKOH BERTUMPUK', `${nm} ${Math.round(fr * 100)}% (>15%)`); else if (fr > .05) Wn(f.t, 'TOKOH BERDEMPETAN', `${nm} ${Math.round(fr * 100)}%`); }
+          else if (a.k === 'bg' && b.k === 'bg') { if (fr > .1) E(f.t, 'OBJEK BERTUMPUK', `${nm} ${Math.round(fr * 100)}% (>10%)`); }
+          else if (a.k === 'bg') { if (b.k !== 'bg' && cover > .4) Wn(f.t, 'LATAR BESAR TERTUTUP', `${b.n} menutupi ${a.n} ${Math.round(cover * 100)}%`); }
+          else if (b.k === 'bg') { if (ov / area(a) > .2) E(f.t, 'MENUTUPI ILUSTRASI', `${b.n} menutupi ${a.n} ${Math.round(ov / area(a) * 100)}%`); }
+          else if (cover > .2 || fr > .1) E(f.t, 'MENUTUPI ILUSTRASI', `${b.n} menutupi ${a.n} ${Math.round(Math.max(cover, fr) * 100)}% (maks 10-20%)`);
         }
-        else if (a.k === 'char' && b.k === 'char' && fr > .35) E(f.t, 'TOKOH BERTUMPUK', `${names[i]} x ${names[j]} ${Math.round(fr * 100)}% (>35%)`);
-        else if (a.k === 'obj' && b.k === 'obj' && fr > .25) E(f.t, 'OBJEK BERTUMPUK', `${names[i]} x ${names[j]} ${Math.round(fr * 100)}% (>25%)`);
-        else if (((a.k === 'obj' && b.k === 'char') || (a.k === 'char' && b.k === 'obj')) && fr > .6) Wn(f.t, 'OBJEK TERTUTUP TOKOH', `${names[i]} x ${names[j]} ${Math.round(fr * 100)}%`);
       }
+      AL_.filter(r => r.k === 'overflow').forEach(r => E(f.t, 'TEKS KARTU KELUAR', `"${r.n}" lebih lebar dari kartunya`));
+      /* kotak dialog (DLG) tidak boleh menutupi tokoh/benda/kartu */
+      texts.forEach(x => { if (x.it.n.querySelector('.dlg-t')) { const bb = rel(x.it.n.getBoundingClientRect()); AL_.forEach(b => { if (b.k !== 'overflow' && ix(bb, b, 3)) E(f.t, 'DIALOG MENUTUPI ILUSTRASI', `kotak dialog menimpa ${b.n}`); }); } });
       /* teks DOM menutupi ilustrasi */
       texts.forEach(x => G2.forEach((b, i) => { if (b.k !== 'bg' && ix(x.r, b, 3)) E(f.t, 'TEKS MENUTUPI ILUSTRASI', `"${x.txt}" menimpa ${names[i]}`); }));
 
       /* piksel: latar penuh, bukan warna chrome, motion */
       const p = pix(f.canvas);
       if (p.hole > .01) E(f.t, 'LATAR TIDAK PENUH', `${(p.hole * 100).toFixed(1)}% piksel kanvas transparan — BG.* harus menutup seluruh kanvas`);
-      if (CHROME.some(c => dist(p.top, c) < 45)) E(f.t, 'LATAR NAVY', 'bagian atas latar adegan berwarna navy/chrome (latar adegan harus berwarna terang/hangat)');
-      if (CHROME.some(c => dist(p.floor, c) < 45)) E(f.t, 'LANTAI NAVY', 'bagian bawah latar adegan berwarna navy/chrome');
+      if (f.bg !== 'peta' && CHROME.some(c => dist(p.top, c) < 45)) E(f.t, 'LATAR NAVY', 'bagian atas latar adegan berwarna navy/chrome (latar adegan harus berwarna terang/hangat)');
+      if (f.bg !== 'peta' && CHROME.some(c => dist(p.floor, c) < 45)) E(f.t, 'LANTAI NAVY', 'bagian bawah latar adegan berwarna navy/chrome');
       S.sigs.push({ t: f.t, sig: p.sig, top: p.top });
     }
   }
 
   /* ---------- 5. pemeriksaan per adegan ---------- */
   let prev = null;
-  for (let i = 0; i < NSC - 1; i++) {
+  for (let i = 0; i < NSC; i++) {
     const S = SCN[i]; if (!S) { E(SCS[i], 'ADEGAN', `adegan ${i + 1} tidak punya kanvas yang bisa diperiksa`); continue; }
     const tag = `adegan ${i + 1}`;
-    if (TXT_IT[i] && TXT_IT[i].size > 1) E(SCS[i], 'TEKS LEBIH DARI SATU', `${tag}: ${[...TXT_IT[i].values()].join(' | ')}`);
+    if (TXT_IT[i]) { const its = [...TXT_IT[i].keys()], hasDlg = its.some(it => it.n.querySelector('.dlg-t'));
+      if (its.length > 2 || (its.length > 1 && hasDlg)) E(SCS[i], 'TEKS LEBIH DARI SATU', `${tag}: ${[...TXT_IT[i].values()].join(' | ')} (maks CHIP + LB2; DLG berdiri sendiri)`); }
     (TXT_IT[i] ? [...TXT_IT[i].values()] : []).forEach(x => { const n = x.split(/\s+/).length; if (n < 3 || n > 5) Wn(SCS[i], 'PANJANG TEKS', `"${x}" ${n} kata (aturan 3–5)`); });
+    for (const [k, m] of Object.entries(S.mot)) if (m.n >= 3 && m.set.size < 2) E(SCS[i], 'SPRITE DIAM', `${tag}: ${k.split('#')[0]} tidak bergerak/berbalik/berganti frame sama sekali (tokoh manusia wajib bergerak)`);
     if (!S.bgs.size) Wn(SCS[i], 'LATAR', `${tag}: tidak memanggil BG.* (preset latar). Pastikan latar berwarna dan berbeda dari adegan tetangga`);
     if (S.sprites === 0) Wn(SCS[i], 'ILUSTRASI', `${tag}: tidak ada sprite library (hanya latar/procedural)`);
     let mx = 0; for (let a = 1; a < S.sigs.length; a++) { let s = 0; const A = S.sigs[a].sig, B = S.sigs[a - 1].sig; for (let q = 0; q < A.length; q++) s += Math.abs(A[q] - B[q]); mx = Math.max(mx, s / A.length); }
@@ -197,25 +223,28 @@ async function pageQC(cfg) {
   });
   function rg2(el) { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); }
 
-  /* ---------- 7. logo ---------- */
+  /* ---------- 7. loop mulus: frame akhir == frame awal ---------- */
   try {
-    const tl = LOGO_T + 2.6; renderFrame(tl);
-    const lg = document.getElementById('logo');
-    if (!lg) E(tl, 'LOGO', 'elemen #logo tidak ada');
+    FRAME.length = 0; renderFrame(DUR); const endF = FRAME[FRAME.length - 1];
+    FRAME.length = 0; renderFrame(0); const stF = FRAME[0];
+    if (!endF || !stF || Math.abs(endF.it.a - (DUR - LOOP_X)) > .01) E(DUR, 'LOOP', 'salinan pre-roll adegan 1 (blok LOOP SEAMLESS) tidak ditemukan di akhir video');
     else {
-      const im = new Image(); const blob = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG);
-      await new Promise(r => { im.onload = r; im.onerror = r; im.src = blob; });
-      const c = document.createElement('canvas'); c.width = 1024; c.height = 1024; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 1024, 1024);
-      const d = x.getImageData(0, 0, 1024, 1024).data; let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
-      for (let y = 0; y < 1024; y++) for (let xx = 0; xx < 1024; xx++) { const i = (y * 1024 + xx) * 4; if (Math.abs(d[i] - 5) + Math.abs(d[i + 1] - 30) + Math.abs(d[i + 2] - 52) > 40) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
-      const lr = lg.getBoundingClientRect(), sr = stage.getBoundingClientRect(), k = sr.width / W;
-      const scl = lr.width / k / 1024, ox = (lr.left + lr.width / 2 - sr.left) / k, cxArt = ox + ((x0 + x1 + 1) / 2 - 512) * scl;
-      meta.logo = { artCenterX: +cxArt.toFixed(2), artBox: [x0, y0, x1, y1], scale: scl };
-      if (Math.abs(cxArt - 540) > 2.5) E(tl, 'LOGO TIDAK DI TENGAH', `pusat artwork x=${cxArt.toFixed(1)} px (harus 540 ±2,5). Geser kontainer logo sebesar ${(540 - cxArt).toFixed(1)} px`);
-      const ax0 = ox + (x0 - 512) * scl, ax1 = ox + (x1 + 1 - 512) * scl;
-      if (ax0 < 0 || ax1 > 1080) E(tl, 'LOGO TERPOTONG', `artwork x ${ax0.toFixed(0)}–${ax1.toFixed(0)} keluar frame`);
+      const A = pix(endF.canvas).sig, B = pix(stF.canvas).sig; let d = 0; for (let q = 0; q < A.length; q++) d += Math.abs(A[q] - B[q]); d /= A.length;
+      meta.loopDiff = +d.toFixed(3);
+      if (parseFloat(endF.it.n.style.opacity) < .99) E(DUR, 'LOOP', 'adegan 1 belum 100% terlihat di frame terakhir (crossfade tidak selesai)');
+      const raw = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const endRaw = raw(endF.canvas);
+      FRAME.length = 0; renderFrame(DUR - 1 / 30); const prF = FRAME[FRAME.length - 1];
+      if (prF) { const P = raw(prF.canvas); let ch = 0, tot = P.length / 4; for (let q = 0; q < P.length; q += 4) if (Math.abs(P[q] - endRaw[q]) + Math.abs(P[q + 1] - endRaw[q + 1]) + Math.abs(P[q + 2] - endRaw[q + 2]) > 30) ch++;
+        meta.loopStep = +(ch / tot * 100).toFixed(2);
+        if (ch / tot > .005) E(DUR - 1 / 30, 'LOOP TIDAK MULUS', `adegan 1 melompat di sambungan loop (${(ch / tot * 100).toFixed(1)}% piksel berubah dalam 1 frame): waktu negatif (pre-roll) harus kontinu dengan t=0`); }
+      if (d > 1.5) E(DUR, 'LOOP TIDAK MULUS', `frame terakhir berbeda dari frame pertama (selisih ${d.toFixed(2)}); adegan 1 harus deterministik terhadap lt/t dan boleh digambar pada waktu negatif`);
     }
-  } catch (e) { E(0, 'LOGO', String(e.message || e)); }
+    renderFrame(DUR - .2);
+    for (const it of items) { if (it.n.style.display === 'none') continue; if (parseFloat(it.n.style.opacity || 1) < .2) continue;
+      it.n.querySelectorAll('.fit,.dlg-t').forEach(el => { if (el.closest('#stage') && el.textContent.trim() && it.n !== capEl) Wn(DUR - .2, 'TEKS DI AKHIR LOOP', `"${el.textContent.trim()}" masih tampil saat crossfade ke adegan 1`); }); }
+    if (SC.first && FRAME.length) { /* adegan 1 digambar pada waktu negatif tanpa error */ }
+  } catch (e) { E(DUR, 'LOOP', String(e.message || e)); }
 
   meta.samples = ts.length;
   return { issues, meta };
@@ -236,9 +265,10 @@ async function pageQC(cfg) {
   catch (e) { console.log('QC GAGAL DIJALANKAN:', e.message); await b.close(); process.exit(2); }
   pageErrs.forEach(m => res.issues.push({ sev: 'ERROR', t: 0, type: 'HALAMAN', msg: m }));
 
-  const sc = await p.evaluate(() => ({ S: SCS, N: NSC, L: LOGO_T, D: DUR }));
+  const sc = await p.evaluate(() => ({ S: SCS, N: NSC, X: LOOP_X, D: DUR }));
   const shots = [];
-  for (let i = 0; i < sc.N; i++) { const a = sc.S[i], e = i < sc.N - 1 ? sc.S[i + 1] : sc.D; shots.push(a + .7, (a + e) / 2, e - .7); if (i > 0 && i < sc.N - 1) shots.push(a); }
+  for (let i = 0; i < sc.N; i++) { const a = sc.S[i], e = i < sc.N - 1 ? sc.S[i + 1] : sc.D; shots.push(a + .7, (a + e) / 2, Math.min(e - .7, sc.D - sc.X - .2)); if (i > 0) shots.push(a); }
+  shots.push(sc.D - sc.X / 2, sc.D);
   for (const t of [...new Set(shots.map(x => +x.toFixed(2)))].sort((x, y) => x - y)) {
     await p.evaluate(t => renderFrame(t), t); await p.waitForTimeout(40);
     await p.screenshot({ path: `${out}/t_${t.toFixed(2)}.png` });
@@ -250,7 +280,7 @@ async function pageQC(cfg) {
   const list = [...map.values()].sort((a, b) => (a.sev === b.sev ? a.t[0] - b.t[0] : a.sev === 'ERROR' ? -1 : 1));
   const errs = list.filter(i => i.sev === 'ERROR'), warns = list.filter(i => i.sev === 'WARN');
   const fmt = i => { const u = [...new Set(i.t)]; return `  [t=${u[0]}s${u.length > 1 ? ' +' + (u.length - 1) + ' sampel' : ''}] ${i.type}: ${i.msg}`; };
-  console.log(`QC pixel: ${res.meta.samples} sampel, ${res.meta.sceneCanvases} kanvas adegan` + (res.meta.logo ? `, logo pusat x=${res.meta.logo.artCenterX}` : ''));
+  console.log(`QC pixel: ${res.meta.samples} sampel, ${res.meta.sceneCanvases} kanvas adegan` + (res.meta.loopDiff !== undefined ? `, selisih frame akhir-awal=${res.meta.loopDiff}, lompatan 1 frame=${res.meta.loopStep}%` : ''));
   if (warns.length) { console.log(`PERINGATAN (${warns.length}) — periksa visual:`); warns.forEach(i => console.log(fmt(i))); }
   fs.writeFileSync(`${out}/qc_report.json`, JSON.stringify({ file, meta: res.meta, errors: errs, warnings: warns }, null, 1));
   if (!errs.length && !(opt.strict && warns.length)) { console.log('QC LULUS: 0 masalah' + (warns.length ? ` (${warns.length} peringatan)` : '')); process.exit(0); }

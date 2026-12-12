@@ -1,11 +1,11 @@
-"""IDN sfx.py v4: SFX sintetis + mix di bawah voice-over. Tidak perlu diedit per episode.
+"""IDN sfx.py v5 (loop): SFX sintetis + mix di bawah voice-over. Tidak perlu diedit per episode.
 Pakai: python3 sfx.py in.wav AL.json episode.json [mix.wav]
-episode.json: {"logo_t":66.5,"scs":[0,14.2,29.0],"sfx":[["ping",["w",2,"kata",-0.15],0.5],["tick",["s",4,0.1]],["thump",12.3]]}
-Waktu: angka detik, ["w",kalimat,"kata",geser] atau ["s",kalimat,geser]. Whoosh dan sting otomatis.
+episode.json: {"scs":[0,14.2,29.0],"sfx":[["ping",["w",2,"kata",-0.15],0.5],["tick",["s",4,0.1]],["thump",12.3]]}
+Waktu: angka detik, ["w",kalimat,"kata",geser] atau ["s",kalimat,geser]. Whoosh otomatis di tiap batas adegan; tanpa sting/logo (video berputar mulus).
 Suara asli tidak diubah volume/kecepatannya (hanya resample 48 kHz); bila hampir clip, SFX saja yang dibatasi."""
 import json,re,sys,wave,math,numpy as np
 from scipy.signal import butter,lfilter,resample_poly
-SR=48000;TAIL=1.0;LEVEL=.22
+SR=48000;TAIL=0.0;LEVEL=.22   # TAIL=0: durasi video = durasi voice-over, agar loop tanpa jeda
 WAV=sys.argv[1] if len(sys.argv)>1 else 'in.wav'
 ALF=sys.argv[2] if len(sys.argv)>2 else 'AL.json'
 EPF=sys.argv[3] if len(sys.argv)>3 else 'episode.json'
@@ -67,7 +67,6 @@ def when(v):
 for x in EP['scs'][1:]:put(x-.31,whoosh(),.55)
 for e in EP.get('sfx',[]):
     fn,g=FX[e[0]];put(when(e[1]),fn(),e[2] if len(e)>2 else g)
-put(EP['logo_t'],sting(),.45)
 
 if np.abs(out).max()==0:raise SystemExit('tidak ada SFX terjadwal')
 pk=np.abs(voice).max();sf=out/np.abs(out).max()*pk*LEVEL

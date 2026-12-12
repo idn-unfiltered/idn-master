@@ -1,8 +1,8 @@
 """Rakit episode. Pakai: python3 build.py FOLDER_EPISODE
-Gaya: pixel art RPG 32-bit 3/4 atas (template v4).
+Gaya: pixel art RPG 32-bit 3/4 atas (template v5 LOOP: tanpa logo/signature, frame akhir menyambung ke frame awal).
 Isi folder: in.wav (PCM 16-bit), AL.json, scenes.js, episode.json.
-episode.json: {"title":"Judul","logo_t":66.5,"scs":[0,14.2,29.0],"sfx":[...]}  (scs = awal adegan, tanpa logo)
-scenes.js: semua adegan (SC/CHIP/LB2); boleh memakai SCS dan LOGO_T. Koordinat kanvas 252x260 (SCU=3).
+episode.json: {"title":"Judul","scs":[0,14.2,29.0],"sfx":[...]}  (scs = awal tiap adegan; adegan terakhir berakhir di DUR)
+scenes.js: semua adegan (SC/CHIP/LB2); boleh memakai SCS, DUR, LOOP_X. Adegan terakhir: SC(SCS[n-1],DUR+1,...). Koordinat kanvas 252x260 (SCU=3).
 Hasil: mix.wav, index_reel.html"""
 import sys,re,json,base64,subprocess,wave,os
 from pathlib import Path
@@ -22,10 +22,9 @@ js=lambda o:json.dumps(o,ensure_ascii=False).replace('</','<\\/')
 scs=ep['scs']
 sub(r'^const AL=.*$','const AL='+js(al)+';')
 sub(r'^const DUR=[^;]*;',f'const DUR={dur};')
-sub(r'^const LOGO_T=[^;]*;',f"const LOGO_T={ep['logo_t']};")
-sub(r'^const SCS=[^;]*;','const SCS=['+','.join(map(str,scs))+',LOGO_T];')
-sub(r'^const NSC=[^;]*;',f'const NSC={len(scs)+1};')
-a=html.rfind('/*',0,html.index('ADEGAN CONTOH'));b=html.index('/* ===== S16 logo')
+sub(r'^const SCS=[^;]*;','const SCS=['+','.join(map(str,scs))+'];')
+sub(r'^const NSC=[^;]*;',f'const NSC={len(scs)};')
+a=html.rfind('/*',0,html.index('ADEGAN CONTOH'));b=html.index('/* ===== LOOP SEAMLESS')
 html=html[:a]+'SCU=3;\nwindow.VREADY=Promise.resolve(); // dipakai render.py\n'+(E/'scenes.js').read_text(encoding='utf8')+'\n\n'+html[b:]
 a=html.index('/* ---------- QC otomatis');b=html.index('/* ---------- player')
 html=html[:a]+html[b:]
